@@ -1,0 +1,25 @@
+# Step 4 example: the step-3 chamber, now connected to the pump through a tube.
+#
+# Same 50 L chamber, 5 L/s pump, leak + metal outgassing as chamber_metal.yaml,
+# but the pump reaches the chamber through a 40 mm x 0.5 m tube. In molecular
+# flow that tube's conductance is only a few L/s, so it THROTTLES the pump:
+# S_eff < S_pump, and the high-vacuum end pumps slower than the bare pump would.
+
+volume_L: 50.0
+P0_mbar: 1000.0
+P_ult_mbar: 1.0e-6
+pump_speed_Lps: 5.0
+
+leak_mbarLps: 5.0e-5
+outgassing:
+  q_ref_mbarLps_cm2: 3.0e-8
+  alpha: 1.0
+  area_cm2: 8000.0
+  t_ref_hours: 1.0
+  t_floor_s: 1.0
+
+tube:
+  diameter_mm: 40.0     # inner diameter
+  length_mm: 500.0      # length
+
+temperature_C: 20.0

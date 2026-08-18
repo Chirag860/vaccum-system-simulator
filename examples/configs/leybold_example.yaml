@@ -1,0 +1,18 @@
+# Published benchmark: Leybold "How to calculate pump-down time" worked example.
+# Source: https://www.leybold.com/en-us/knowledge/vacuum-fundamentals/
+#         vacuum-generation/calculating-pump-down-time
+#
+# A 2000 L vessel pumped from atmosphere by a rotary plunger pump with
+# effective speed 60 m^3/h = 16.7 L/s, pump ultimate pressure 3e-2 mbar.
+# Leybold's nomogram gives time constant tau = V/S = 120 s (2 min) and a
+# headline pump-down time t_p ~ 18.5 min (before their +35% safety margin).
+#
+# NOTE: the source text's stated target pressure is ambiguous (it lists 1e-2
+# mbar, which is below the 3e-2 mbar ultimate and so unreachable); the 18.5 min
+# headline is consistent with reaching ~0.1 mbar. We validate the two robust,
+# unambiguous published outputs: tau = 120 s and t_p ~ 18.5 min.
+
+volume_L: 2000.0
+P0_mbar: 1000.0
+P_ult_mbar: 3.0e-2
+pump_speed_Lps: 16.7      # 60 m^3/h effective speed

@@ -1,0 +1,23 @@
+# Step 2 example: pressure-dependent pump speed S(P) + ultimate pressure.
+#
+# speed_curve is a list of [P_mbar, S_Lps] datasheet points giving the
+# VOLUMETRIC speed S_vol (flat plateau + high-pressure rolloff only). Do NOT
+# encode the low-pressure dive to zero here -- P_ult_mbar + the (P - P_ult)
+# term in the ODE reproduce that automatically. Points are interpolated
+# linearly in log10(P) and clamped outside the listed range.
+#
+# Shape below is REPRESENTATIVE of a small 2-stage rotary-vane / scroll pump
+# (nominal ~5 L/s, slight sag near atmosphere from internal backflow).
+# ILLUSTRATIVE ONLY -- replace with your pump's datasheet points.
+
+volume_L: 50.0
+P0_mbar: 1000.0
+P_ult_mbar: 1.0e-2
+
+speed_curve:
+  - [1013.0, 4.2]   # near atmosphere: reduced by internal backflow
+  - [100.0,  5.0]   # plateau
+  - [10.0,   5.0]
+  - [1.0,    5.0]
+  - [0.1,    4.9]   # gentle high-vacuum-end sag (still volumetric, not the
+  - [0.03,   4.5]   #   ultimate dive -- that is P_ult's job)

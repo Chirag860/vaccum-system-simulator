@@ -1,0 +1,8 @@
+# Step 2 example: constant-speed pump WITH an ultimate pressure.
+# This one has a closed-form solution  P(t) = P_ult + (P0 - P_ult) exp(-S t/V),
+# so it doubles as an analytic check that P_ult is wired in correctly.
+
+volume_L: 50.0          # 50 litre chamber
+P0_mbar: 1000.0         # start near atmosphere
+P_ult_mbar: 1.0e-2      # pump floor: 1e-2 mbar (typical 2-stage rotary vane)
+pump_speed_Lps: 5.0     # constant volumetric speed

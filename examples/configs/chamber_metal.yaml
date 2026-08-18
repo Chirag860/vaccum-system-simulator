@@ -1,0 +1,28 @@
+# Step 3 example: a real-ish unbaked stainless chamber with leak + outgassing.
+#
+# 50 L chamber, constant 5 L/s pump.
+# Leak: a small real leak.
+# Outgassing: metal wall (alpha ~ 1), water-desorption dominated.
+#
+# NOTE on P_ult: set idealized-low here (1e-6 mbar) ON PURPOSE, so the
+# leak-floor (~1e-5 mbar) and the outgassing tail are the VISIBLE features
+# rather than being masked by the pump's own floor. A real single-stage 5 L/s
+# rough pump bottoms out near 1e-2..1e-3 mbar and could never reach this;
+# treat this pump as an idealized high-vacuum pump for the demo. Realistic
+# turbo + backing pump + connecting tube staging arrives in step 4.
+
+volume_L: 50.0
+P0_mbar: 1000.0
+P_ult_mbar: 1.0e-6
+pump_speed_Lps: 5.0
+
+leak_mbarLps: 5.0e-5          # constant leak throughput [mbar*L/s]
+
+outgassing:
+  # Specific rate at 1 hour for unbaked stainless steel. O'Hanlon / typical
+  # handbook range ~1e-8 .. 1e-7 mbar*L/(s*cm^2) at 1 h (water dominated).
+  q_ref_mbarLps_cm2: 3.0e-8
+  alpha: 1.0                  # ~1 for metals (desorbing water film, "1/t")
+  area_cm2: 8000.0            # internal surface area (~0.8 m^2)
+  t_ref_hours: 1.0            # q_ref quoted at 1 hour
+  t_floor_s: 1.0             # numerical guard for the t^-alpha divergence
