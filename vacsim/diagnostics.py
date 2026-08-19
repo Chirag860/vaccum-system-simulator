@@ -243,6 +243,10 @@ _FIT_DECADES = 0.7    # slope is fit over the LAST this-many decades of tail tim
 # beta up to ~1 could otherwise lift true f_out = f0*(1+beta) past _LEAK_CUT,
 # turning a "confident leak" into a mislabelled mixed system.
 _FLAT_FOUT = 0.1
+# Below this slope-fit R^2 a CLAIMED (non-flat) slope is noise-dominated and the
+# classifier bails to "insufficient data". Justified from the C4 sweep: the RMS
+# f_out error crosses ~0.15 at R^2 ~ 0.24 (log-normal gauge scatter).
+_R2_MIN = 0.25
 
 
 def _fit_window(t, P, fit_decades=_FIT_DECADES):
@@ -323,6 +327,9 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
     if span < _FLAT_SPAN:
         slope = min(slope, 0.0)          # essentially flat -> treat as slope 0
 
+    f_out = float(np.clip(-slope * (1.0 + b) / alpha, 0.0, 1.0))
+    f0 = float(np.clip(-slope / alpha, 0.0, 1.0))    # f_out if beta were 0
+
     # --- validity gates ---
     tau = V / S_eff
     t_rep = float(np.exp(np.mean(np.log(tw))))     # geo-mean time of the fit
@@ -330,10 +337,13 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
     too_early = t_rep < 5.0 * tau                  # bulk of the fit must be t>>tau
     too_short = (idx.size < 8) or (time_decades < 0.2)
     near_ult = (P_ult > 0) and (Pw[-1] < 3.0 * P_ult)
-    valid = not (too_early or too_short or near_ult)
-
-    f_out = float(np.clip(-slope * (1.0 + b) / alpha, 0.0, 1.0))
-    f0 = float(np.clip(-slope / alpha, 0.0, 1.0))    # f_out if beta were 0
+    # Noise gate (C4): a CLAIMED non-flat slope (f0 >= _FLAT_FOUT) whose fit is
+    # poor (R2 < _R2_MIN) is noise-dominated -> the f_out is unreliable. We do
+    # NOT gate flat curves (f0 < _FLAT_FOUT): a leak reads slope~0 regardless of
+    # R2, and noise scatter on a flat curve must not masquerade as insufficient.
+    # _R2_MIN justified in C4: RMS f_out error crosses 0.15 at R2 ~ 0.24.
+    noisy = (span >= _FLAT_SPAN) and (f0 >= _FLAT_FOUT) and (r2 < _R2_MIN)
+    valid = not (too_early or too_short or near_ult or noisy)
 
     P_now, t_now = float(Pw[-1]), float(tw[-1])
     notes = []
@@ -346,6 +356,9 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
     if near_ult:
         notes.append("end pressure near P_ult: leak vs ultimate "
                      "indistinguishable from shape (use rate-of-rise)")
+    if noisy:
+        notes.append(f"slope fit R2={r2:.2f} < {_R2_MIN}: gauge noise dominates "
+                     f"the slope, f_out unreliable")
 
     if not valid:
         regime, confidence = "insufficient data", "none"
