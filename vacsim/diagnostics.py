@@ -275,6 +275,8 @@ class Classification:
     confidence: str             # high / medium / low / none
     valid: bool
     notes: str
+    leak_upper_bound: Optional[float] = None   # [Pa*m^3/s] largest leak the data
+                                               #   cannot rule out (outgassing case)
 
     def report(self) -> str:
         lines = [
@@ -286,6 +288,9 @@ class Classification:
             f"beta={self.beta_assumed:g} ({self.beta_source})",
             f"confidence  : {self.confidence}   valid={self.valid}",
         ]
+        if self.leak_upper_bound is not None:
+            lines.append(f"leak bound  : < {units.pam3s_to_mbarls(self.leak_upper_bound):.1e} "
+                         f"mbar*L/s (any smaller leak is invisible now)")
         if self.notes:
             lines.append(f"notes       : {self.notes}")
         return "\n".join(lines)
@@ -330,7 +335,9 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
     f_out = float(np.clip(-slope * (1.0 + b) / alpha, 0.0, 1.0))
     f0 = float(np.clip(-slope / alpha, 0.0, 1.0))    # f_out if beta were 0
 
+    P_now, t_now = float(Pw[-1]), float(tw[-1])
     notes = []
+    leak_upper_bound = None
     if too_early:
         notes.append(f"tail starts at {tw[0]:.0f}s < 5*tau ({5*tau:.0f}s): "
                      f"still pump-limited, pump longer")
@@ -347,6 +354,19 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
             regime = "leak-limited"
         elif f_out > outgas_cut:
             regime = "outgassing-limited"
+            # A leak is invisible until the outgassing load decays to it, i.e.
+            # until the curve would flatten. Any leak whose floor sits below the
+            # CURRENT pressure has not surfaced yet -> the data only bounds the
+            # leak at the current gas load. (Computable from curve-only inputs:
+            # P_now, S_eff, P_ult. A TIGHTER bound needs the slope's noise -> C4.)
+            leak_upper_bound = S_eff * (P_now - P_ult)
+            t10 = t_now * (10.0 ** (1.0 / alpha))       # when a 10%-load leak shows
+            notes.append(
+                f"outgassing-limited: a leak below the current "
+                f"{units.pa_to_mbar(P_now):.1e} mbar is INVISIBLE now; the data "
+                f"only bounds it at < the current gas load. A leak that is 10% of "
+                f"that would surface at ~{t10/t_now:.0f}x the elapsed time "
+                f"(t~{t10:.0f}s); a firmer bound needs the slope noise level")
         else:
             regime = "mixed"
         # confidence: beta only matters when the slope is non-trivial.
@@ -380,7 +400,8 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
         regime=regime, f_out=f_out, leak_frac=1.0 - f_out,
         slope=float(slope), slope_r2=float(r2),
         alpha_assumed=float(alpha), beta_assumed=b, beta_source=beta_source,
-        confidence=confidence, valid=valid, notes="; ".join(notes))
+        confidence=confidence, valid=valid, notes="; ".join(notes),
+        leak_upper_bound=leak_upper_bound)
 
 
 def classify_system(sys: SystemConfig, t, P) -> Classification:

@@ -41,3 +41,23 @@ class Outgassing:
         For t < t_floor the value is held at its t_floor level (see above)."""
         t_eff = np.maximum(t, self.t_floor)
         return self.q_ref * self.area * (self.t_ref / t_eff) ** self.alpha
+
+
+@dataclass(frozen=True)
+class MultiOutgassing:
+    """Several outgassing surfaces acting at once, e.g. a metal wall (alpha~1)
+    plus an elastomer seal (alpha~0.5). The total throughput is the SUM of the
+    components -- a sum of power laws with different exponents, which is NOT a
+    single power law (it has curvature on log-log). Real chambers are always
+    like this; see step6 C3 for what it does to the single-alpha classifier."""
+
+    components: tuple
+
+    def throughput(self, t):
+        return sum(c.throughput(t) for c in self.components)
+
+    @property
+    def alpha(self):
+        """No single alpha exists for a mix; expose None so callers that assume
+        one (e.g. classify_system) fail loudly rather than silently pick one."""
+        return None
