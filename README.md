@@ -42,6 +42,33 @@ eigenvalue `S/V` riding on a slow outgassing tail), so integration is in
 **log-space** with **LSODA** (auto stiff/non-stiff switching). The choice is
 *measured*, not assumed — a test shows RK45 costs >5× the RHS evaluations.
 
+### Tail-slope identity (and when it fails)
+
+In the outgassing-limited tail the log-log slope of `P(t)` is set by the
+outgassing fraction of the gas load. Starting from the quasi-static balance
+`S_eff(P)·(P − P_ult) = Q_out(t) + Q_leak` with `Q_out ∝ t^−α`:
+
+```
+d ln P / d ln t  =  −α · f_out / (1 + β)
+     f_out = Q_out / (Q_out + Q_leak)          (outgassing fraction of gas load)
+     β     = d ln S_eff / d ln P               (pressure-sensitivity of speed)
+```
+
+The commonly quoted form `slope = −α·f_out` is the **β = 0** special case. It
+holds to ~1e-4 in simulation, but only under three assumptions — **it fails
+when:**
+
+1. **`β ≠ 0`** — `S_eff` varies with pressure (pump-curve rolloff, or a tube in
+   viscous flow where `C ∝ P` gives `β ≈ +1`, halving the slope; transitional
+   flow gives intermediate `β`). Use the `1/(1+β)` correction above.
+2. **`P` approaches `P_ult`** — the constant floor dilutes the slope by
+   `(P − P_ult)/P`, flattening it below the prediction.
+3. **Near the crossover** — the quasi-static approximation needs `t ≫ V/S_eff`;
+   close to the pump→outgassing transition the chamber storage term matters.
+
+Verified across `f_out = 0.1…0.95` and a `β ≠ 0` case in
+`tests/test_gap2_slope_identity.py`.
+
 ## Install
 
 ```bash

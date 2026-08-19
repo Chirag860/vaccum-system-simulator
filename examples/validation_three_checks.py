@@ -67,7 +67,8 @@ def check_published():
 
 # ---------------------------------------------------------------- check 3
 def check_crossover():
-    sys = SystemConfig.from_yaml(os.path.join(CFG, "chamber_metal.yaml"))
+    # Canonical full-system config (outgassing + leak + tube).
+    sys = SystemConfig.from_yaml(os.path.join(CFG, "chamber_with_tube.yaml"))
     t, P = run_pumpdown(sys, 8 * 3600.0, n_points=3000)
     b = analysis.breakdown(sys, t, P)
 
