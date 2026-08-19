@@ -213,3 +213,168 @@ def analyze_rate_of_rise(tau, P, V):
     return {"implied_Q_leak": implied_Q_leak, "linear_r2": float(linear_r2),
             "start_slope": float(np.polyfit(tau[:k], P[:k], 1)[0]),
             "late_slope": float(late_slope)}
+
+
+# ---------------------------------------------------------------------------
+# Quantitative classifier (Gap-2 identity inverted). See step6 Part B.
+# ---------------------------------------------------------------------------
+#
+# Backbone:  slope = -alpha * f_out / (1 + beta)   =>   f_out = -slope*(1+beta)/alpha
+#
+# INPUT BUCKETS (be explicit -- this is the whole honesty of the classifier):
+#   MEASURED from the curve : the tail slope (via _tail_mask + _fit_slope).
+#   REQUIRED to be told      : V and S_eff (for the quasi-static validity check
+#                              tau = V/S_eff), alpha (assumed; default 1 metal),
+#                              beta (assumed 0 unless supplied), optional P_ult.
+#   INFERRED                 : f_out, the regime, and a confidence/validity flag.
+#
+# beta CANNOT be recovered from the curve alone: one measured slope is one
+# equation in two unknowns (f_out, beta) for known alpha. It CAN be computed
+# from the system model (pump curve + tube geometry) via
+# analysis.speed_log_sensitivity -- see classify_system(). A curve-only user
+# must assume it; assuming beta=0 on a tube-limited tail UNDERESTIMATES f_out by
+# a factor 1/(1+beta) (e.g. beta=0.82 -> pure outgassing reads as f_out~0.55).
+
+_LEAK_CUT = 0.2       # f_out below this -> leak-limited
+_OUTGAS_CUT = 0.8     # f_out above this -> outgassing-limited
+
+
+@dataclass
+class Classification:
+    regime: str                 # leak-limited / outgassing-limited / mixed /
+                                #   insufficient data
+    f_out: float                # estimated outgassing fraction of the gas load
+    leak_frac: float            # 1 - f_out
+    slope: float                # measured log-log tail slope
+    slope_r2: float             # fit quality of that slope
+    alpha_assumed: float
+    beta_assumed: float
+    beta_source: str            # given / assumed_zero / computed_from_model
+    confidence: str             # high / medium / low / none
+    valid: bool
+    notes: str
+
+    def report(self) -> str:
+        lines = [
+            f"regime      : {self.regime}",
+            f"split       : {self.f_out*100:.0f}% outgassing / "
+            f"{self.leak_frac*100:.0f}% leak",
+            f"tail slope  : {self.slope:+.3f}  (R^2={self.slope_r2:.3f})",
+            f"assumed     : alpha={self.alpha_assumed:g}, "
+            f"beta={self.beta_assumed:g} ({self.beta_source})",
+            f"confidence  : {self.confidence}   valid={self.valid}",
+        ]
+        if self.notes:
+            lines.append(f"notes       : {self.notes}")
+        return "\n".join(lines)
+
+
+def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
+             leak_cut=_LEAK_CUT, outgas_cut=_OUTGAS_CUT) -> Classification:
+    """Classify the current limiting mechanism of a pumpdown curve.
+
+    Args (see the INPUT BUCKETS note above):
+        t, P    : the pumpdown curve [s], [Pa]      (MEASURED source)
+        V       : chamber volume [m^3]              (REQUIRED)
+        S_eff   : effective pumping speed [m^3/s]   (REQUIRED; for tau=V/S_eff)
+        alpha   : outgassing decay exponent          (ASSUMED; 1 metal, 0.5 elast.)
+        beta    : d ln S_eff/d ln P; None -> assume 0 (see classify_system to
+                  compute it from a model)
+        P_ult   : pump ultimate [Pa]; if given, flags the leak-vs-ultimate case
+    """
+    t = np.asarray(t, float); P = np.asarray(P, float)
+    ok = (t > 0) & (P > 0)
+    t, P = t[ok], P[ok]
+
+    beta_source = "given" if beta is not None else "assumed_zero"
+    b = 0.0 if beta is None else float(beta)
+
+    w = _tail_mask(t, P)
+    tw, Pw = t[w], P[w]
+    span = Pw.max() / Pw.min()
+    slope, r2 = _fit_slope(tw, Pw)
+    if span < _FLAT_SPAN:
+        slope = min(slope, 0.0)          # essentially flat -> treat as slope 0
+
+    # --- validity gates ---
+    tau = V / S_eff
+    t_rep = float(np.exp(np.mean(np.log(tw))))     # geo-mean time of the fit
+    time_decades = np.log10(tw[-1] / tw[0]) if tw[0] > 0 else 0.0
+    too_early = t_rep < 5.0 * tau                  # bulk of the fit must be t>>tau
+    too_short = (w.sum() < 8) or (time_decades < 0.3)
+    near_ult = (P_ult > 0) and (Pw[-1] < 3.0 * P_ult)
+    valid = not (too_early or too_short or near_ult)
+
+    f_out = float(np.clip(-slope * (1.0 + b) / alpha, 0.0, 1.0))
+    f0 = float(np.clip(-slope / alpha, 0.0, 1.0))    # f_out if beta were 0
+
+    notes = []
+    if too_early:
+        notes.append(f"tail starts at {tw[0]:.0f}s < 5*tau ({5*tau:.0f}s): "
+                     f"still pump-limited, pump longer")
+    if too_short:
+        notes.append("tail too short/sparse to fit a slope")
+    if near_ult:
+        notes.append("end pressure near P_ult: leak vs ultimate "
+                     "indistinguishable from shape (use rate-of-rise)")
+
+    if not valid:
+        regime, confidence = "insufficient data", "none"
+    else:
+        if f_out < leak_cut:
+            regime = "leak-limited"
+        elif f_out > outgas_cut:
+            regime = "outgassing-limited"
+        else:
+            regime = "mixed"
+        # confidence: beta only matters when the slope is non-trivial.
+        if beta_source in ("given", "computed_from_model"):
+            confidence = "high" if (r2 > 0.95 or span < _FLAT_SPAN) else "medium"
+        else:  # assumed_zero -- beta only ever RAISES f_out, so:
+            if f0 < leak_cut:
+                confidence = "high"       # flat -> leak, beta-insensitive
+                notes.append("flat curve -> leak reading is beta-insensitive "
+                             "(reliable even without beta)")
+            elif f0 > outgas_cut:
+                confidence = "medium"     # already at the outgassing ceiling
+                notes.append("beta assumed 0, but the outgassing-limited label "
+                             "is safe (beta only raises f_out); the split is a "
+                             "lower bound")
+            else:
+                confidence = "low"        # mixed range: beta could flip the call
+                notes.append(
+                    f"beta assumed 0; if the tail is tube-limited the true "
+                    f"outgassing fraction is higher (up to ~{min(2*f_out,1.0):.2f}). "
+                    f"Supply beta from pump curve + tube geometry "
+                    f"(analysis.speed_log_sensitivity) for a reliable split")
+        if alpha == 1.0:
+            notes.append("alpha assumed 1.0 (metal); an elastomer (0.5) would "
+                         "halve the outgassing estimate")
+        if regime == "leak-limited" and P_ult <= 0:
+            notes.append("flat: could be a leak OR the pump ultimate -- pass "
+                         "P_ult or run a rate-of-rise test to distinguish")
+
+    return Classification(
+        regime=regime, f_out=f_out, leak_frac=1.0 - f_out,
+        slope=float(slope), slope_r2=float(r2),
+        alpha_assumed=float(alpha), beta_assumed=b, beta_source=beta_source,
+        confidence=confidence, valid=valid, notes="; ".join(notes))
+
+
+def classify_system(sys: SystemConfig, t, P) -> Classification:
+    """Convenience: classify using beta and S_eff COMPUTED from the system model
+    (pump curve + tube geometry) rather than assumed. This is the path available
+    to someone who built the chamber; a user handed only a curve cannot take it
+    and must fall back to classify() with an assumed beta."""
+    t = np.asarray(t, float); P = np.asarray(P, float)
+    ok = (t > 0) & (P > 0)
+    tt, PP = t[ok], P[ok]
+    w = _tail_mask(tt, PP)
+    P_rep = float(np.exp(np.mean(np.log(PP[w]))))    # geo-mean tail pressure
+    S_eff = float(physics.effective_speed(P_rep, sys))
+    beta = float(analysis.speed_log_sensitivity(sys, P_rep))
+    alpha = sys.outgassing.alpha if sys.outgassing is not None else 1.0
+    res = classify(t, P, V=sys.V, S_eff=S_eff, alpha=alpha, beta=beta,
+                   P_ult=sys.P_ult)
+    res.beta_source = "computed_from_model"
+    return res
