@@ -237,6 +237,28 @@ def analyze_rate_of_rise(tau, P, V):
 
 _LEAK_CUT = 0.2       # f_out below this -> leak-limited
 _OUTGAS_CUT = 0.8     # f_out above this -> outgassing-limited
+_FIT_DECADES = 0.7    # slope is fit over the LAST this-many decades of tail time
+# High confidence for a beta=0 (curve-only) leak call requires a TRULY flat
+# curve: f0 below this. Only then is the reading beta-insensitive -- an unknown
+# beta up to ~1 could otherwise lift true f_out = f0*(1+beta) past _LEAK_CUT,
+# turning a "confident leak" into a mislabelled mixed system.
+_FLAT_FOUT = 0.1
+
+
+def _fit_window(t, P, fit_decades=_FIT_DECADES):
+    """Integer indices of the slope-fit window: the LATE part of the tail (last
+    `fit_decades` of time). We report the CURRENT limiting mechanism (end of the
+    curve), not a tail-average -- for a mixed system f_out varies over the tail
+    (outgassing decays, leak does not), so averaging the whole tail biases the
+    estimate toward the earlier, higher-outgassing part. Falls back to the full
+    tail if the late window would be too small."""
+    w = _tail_mask(t, P)
+    idx = np.where(w)[0]
+    tw = t[idx]
+    late = tw >= tw[-1] / 10.0 ** fit_decades
+    if late.sum() >= 8:
+        idx = idx[late]
+    return idx
 
 
 @dataclass
@@ -289,8 +311,8 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
     beta_source = "given" if beta is not None else "assumed_zero"
     b = 0.0 if beta is None else float(beta)
 
-    w = _tail_mask(t, P)
-    tw, Pw = t[w], P[w]
+    idx = _fit_window(t, P)                # LATE part of the tail = current state
+    tw, Pw = t[idx], P[idx]
     span = Pw.max() / Pw.min()
     slope, r2 = _fit_slope(tw, Pw)
     if span < _FLAT_SPAN:
@@ -301,7 +323,7 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
     t_rep = float(np.exp(np.mean(np.log(tw))))     # geo-mean time of the fit
     time_decades = np.log10(tw[-1] / tw[0]) if tw[0] > 0 else 0.0
     too_early = t_rep < 5.0 * tau                  # bulk of the fit must be t>>tau
-    too_short = (w.sum() < 8) or (time_decades < 0.3)
+    too_short = (idx.size < 8) or (time_decades < 0.2)
     near_ult = (P_ult > 0) and (Pw[-1] < 3.0 * P_ult)
     valid = not (too_early or too_short or near_ult)
 
@@ -331,8 +353,8 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
         if beta_source in ("given", "computed_from_model"):
             confidence = "high" if (r2 > 0.95 or span < _FLAT_SPAN) else "medium"
         else:  # assumed_zero -- beta only ever RAISES f_out, so:
-            if f0 < leak_cut:
-                confidence = "high"       # flat -> leak, beta-insensitive
+            if f0 < _FLAT_FOUT:
+                confidence = "high"       # truly flat -> leak, beta-insensitive
                 notes.append("flat curve -> leak reading is beta-insensitive "
                              "(reliable even without beta)")
             elif f0 > outgas_cut:
@@ -369,8 +391,8 @@ def classify_system(sys: SystemConfig, t, P) -> Classification:
     t = np.asarray(t, float); P = np.asarray(P, float)
     ok = (t > 0) & (P > 0)
     tt, PP = t[ok], P[ok]
-    w = _tail_mask(tt, PP)
-    P_rep = float(np.exp(np.mean(np.log(PP[w]))))    # geo-mean tail pressure
+    idx = _fit_window(tt, PP)                        # same late window as classify
+    P_rep = float(np.exp(np.mean(np.log(PP[idx]))))  # geo-mean pressure there
     S_eff = float(physics.effective_speed(P_rep, sys))
     beta = float(analysis.speed_log_sensitivity(sys, P_rep))
     alpha = sys.outgassing.alpha if sys.outgassing is not None else 1.0
