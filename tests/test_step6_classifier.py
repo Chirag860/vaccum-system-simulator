@@ -102,6 +102,23 @@ def test_too_early_curve_is_insufficient_data():
     assert r.regime == "insufficient data"
 
 
+def test_confidence_never_high_before_estimate_is_good():
+    """C2 safety property: across increasing record lengths, whenever the
+    classifier returns HIGH confidence the estimate must already be accurate.
+    A high-confidence-but-wrong answer is the worst failure mode."""
+    sys = SystemConfig(V=0.05, S=0.05, P0=1e5, P_ult=units.mbar_to_pa(1e-9),
+                       Q_leak=5e-4)                       # pure leak, f_out=0
+    t, P = run_pumpdown(sys, 2000.0, n_points=20000)      # tau = 1 s
+    for k in (10, 20, 30, 50, 80, 120, 200, 500):
+        m = t <= k * 1.0
+        if m.sum() < 10:
+            continue
+        r = dg.classify(t[m], P[m], V=0.05, S_eff=0.05,
+                        P_ult=units.mbar_to_pa(1e-9))
+        if r.confidence == "high":
+            assert abs(r.f_out - 0.0) < 0.1, (k, r.f_out)   # true f_out = 0
+
+
 def test_flat_leak_is_beta_insensitive_high_confidence():
     sys = SystemConfig(V=V, S=S, P0=1e5, P_ult=P_ult, Q_leak=_Q1h)
     t, P = run_pumpdown(sys, 2 * T_REF, n_points=3000)
