@@ -1,0 +1,17 @@
+# Gap 3: a long narrow tube chosen so the tube actually limits the system.
+#
+# 10 mm bore x 1000 mm long  ->  L/d = 100 (long-tube regime).
+# Molecular-flow conductance is ~0.12 L/s, far below the 10 L/s pump, so at low
+# pressure the SYSTEM is conductance-limited (S_eff ~ C, not S_pump). At
+# atmosphere the viscous conductance is enormous and it is pump-limited.
+
+volume_L: 50.0
+P0_mbar: 1000.0
+P_ult_mbar: 1.0e-6
+pump_speed_Lps: 10.0
+
+tube:
+  diameter_mm: 10.0
+  length_mm: 1000.0
+
+temperature_C: 20.0

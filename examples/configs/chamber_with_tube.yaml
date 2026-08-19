@@ -1,11 +1,14 @@
 # *** CANONICAL FULL-SYSTEM CONFIG ***
 # This is the reference system used for all "full config" numbers in the README
-# and the gap studies (outgassing + leak + tube together). Canonical results:
-#   pump->outgassing crossover  ~149.1 s
+# and the gap studies (outgassing + leak + tube together). Canonical results
+# (with the default Knudsen-additive conductance model):
+#   pump->outgassing crossover  ~143.7 s
 #   leak/outgassing crossover    17280 s (closed form, not a solver result)
-#   base pressure at 1 h         ~8.0e-5 mbar
+#   base pressure at 1 h         ~7.8e-5 mbar
 # Do not confuse with chamber_metal.yaml (same sources, NO tube), whose
 # crossover is ~138 s because the tube is absent.
+# (Historical note: with the old interpolating-blend conductance these were
+# ~149.1 s and ~8.0e-5 mbar; the switch to Knudsen moved them by ~3%.)
 #
 # Step 4 example: the step-3 chamber, now connected to the pump through a tube.
 #

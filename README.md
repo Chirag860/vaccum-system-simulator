@@ -69,6 +69,38 @@ when:**
 Verified across `f_out = 0.1…0.95` and a `β ≠ 0` case in
 `tests/test_gap2_slope_identity.py`.
 
+### Conductance across flow regimes (and why the default is what it is)
+
+Tube conductance switches with the Knudsen number `Kn = λ/d`: viscous
+(`C ∝ d⁴·P`), molecular (`C ∝ d³`, pressure-independent), and a transition
+between. The **default** model (`tube_conductance`) is the **physical Knudsen
+additive form**:
+
+```
+C = C_visc(P) + Z(P)·C_mol,   Z = (1 + 2.507·r/λ)/(1 + 3.095·r/λ),  r = d/2
+```
+
+which **adds** the two transport mechanisms (coefficients: Knudsen, *Ann. Phys.*
+**28**, 75 (1909); reproduced in Roth and O'Hanlon — valid for a long round
+tube, `L/d ≳ 50`, single gas, near room temperature).
+
+**Interpolation vs addition — a finding worth stating.** An earlier version
+*interpolated* the asymptotes, `C = (1−w)·C_visc + w·C_mol` (still available as
+`blend_conductance`). That is not the physics: near mid-transition it takes
+~half of each, while the physical form keeps ~full viscous **plus**
+~0.8×molecular. Measured against the Knudsen form, the interpolating blend
+**underestimates C by up to 45.5% at Kn ≈ 0.08** (an earlier note called this
+"~20%" — that was wrong, now corrected), and it produces a **spurious ~20%
+sub-molecular dip** in `S_eff` and a **spurious negative β ≈ −0.17** in the
+transition. Because β sets the outgassing tail slope (the diagnostic above),
+that error is physical, not cosmetic — so the additive form is the default.
+
+The Knudsen default keeps only the **real, shallow Knudsen minimum** (~4.7% dip
+near `Kn ≈ 1`, matching the literature), with `β` bounded at ≈ −0.02. Both forms
+agree at the asymptotes, so base pressure and roughing endpoints are unaffected;
+only timing *through* the transition band differs. Quantified and
+regression-tested in `tests/test_gap3_conductance.py`; see `examples/gap3_conductance.png`.
+
 ## Install
 
 ```bash
