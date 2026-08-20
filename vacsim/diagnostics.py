@@ -247,6 +247,11 @@ _FLAT_FOUT = 0.1
 # classifier bails to "insufficient data". Justified from the C4 sweep: the RMS
 # f_out error crosses ~0.15 at R^2 ~ 0.24 (log-normal gauge scatter).
 _R2_MIN = 0.25
+# Largest plausible beta = d ln S_eff/d ln P from the conductance model: fully
+# conductance-limited VISCOUS flow has C_visc ~ P^1 (Poiseuille) -> beta -> 1.
+# That is the model ceiling (Gap 3 measured beta peaking ~0.82-0.92 approaching
+# it). Used to bound f_out when beta is assumed rather than supplied.
+_BETA_MAX = 1.0
 
 
 def _fit_window(t, P, fit_decades=_FIT_DECADES):
@@ -281,6 +286,8 @@ class Classification:
     notes: str
     leak_upper_bound: Optional[float] = None   # [Pa*m^3/s] largest leak the data
                                                #   cannot rule out (outgassing case)
+    f_out_range: Optional[tuple] = None        # (lo, hi) f_out band when beta is
+                                               #   assumed rather than supplied
 
     def report(self) -> str:
         lines = [
@@ -292,6 +299,9 @@ class Classification:
             f"beta={self.beta_assumed:g} ({self.beta_source})",
             f"confidence  : {self.confidence}   valid={self.valid}",
         ]
+        if self.f_out_range is not None:
+            lines.append(f"f_out range : [{self.f_out_range[0]:.2f}, "
+                         f"{self.f_out_range[1]:.2f}] (beta unknown)")
         if self.leak_upper_bound is not None:
             lines.append(f"leak bound  : < {units.pam3s_to_mbarls(self.leak_upper_bound):.1e} "
                          f"mbar*L/s (any smaller leak is invisible now)")
@@ -348,6 +358,7 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
     P_now, t_now = float(Pw[-1]), float(tw[-1])
     notes = []
     leak_upper_bound = None
+    f_out_range = None
     if too_early:
         notes.append(f"tail starts at {tw[0]:.0f}s < 5*tau ({5*tau:.0f}s): "
                      f"still pump-limited, pump longer")
@@ -397,11 +408,17 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
                              "lower bound")
             else:
                 confidence = "low"        # mixed range: beta could flip the call
-                notes.append(
-                    f"beta assumed 0; if the tail is tube-limited the true "
-                    f"outgassing fraction is higher (up to ~{min(2*f_out,1.0):.2f}). "
-                    f"Supply beta from pump curve + tube geometry "
-                    f"(analysis.speed_log_sensitivity) for a reliable split")
+            # beta assumed and slope is non-trivial -> report the f_out BAND for
+            # beta in [0, beta_max]. beta_max=1 is the model ceiling (viscous
+            # C~P^1). The band collapses to a point when beta is SUPPLIED --
+            # computed from the pump's S(P) curve and tube geometry via
+            # analysis.speed_log_sensitivity (or classify_system), which the
+            # system builder knows; no bench instrument is needed.
+            f_out_range = (f0, float(min(1.0, f0 * (1.0 + _BETA_MAX))))
+            notes.append(
+                f"beta assumed 0 -> f_out in [{f_out_range[0]:.2f}, "
+                f"{f_out_range[1]:.2f}] for beta in [0, {_BETA_MAX:g}] (viscous "
+                f"ceiling); supply beta (pump S(P)+tube geometry) to collapse it")
         if alpha == 1.0:
             notes.append("alpha assumed 1.0 (metal); an elastomer (0.5) would "
                          "halve the outgassing estimate")
@@ -414,7 +431,7 @@ def classify(t, P, V, S_eff, alpha=1.0, beta=None, P_ult=0.0,
         slope=float(slope), slope_r2=float(r2),
         alpha_assumed=float(alpha), beta_assumed=b, beta_source=beta_source,
         confidence=confidence, valid=valid, notes="; ".join(notes),
-        leak_upper_bound=leak_upper_bound)
+        leak_upper_bound=leak_upper_bound, f_out_range=f_out_range)
 
 
 def classify_system(sys: SystemConfig, t, P) -> Classification:

@@ -183,6 +183,68 @@ data and methods:
 `vacsim.validation.ReferenceData` accepts digitized experimental `(t, P)` points
 for validating the outgassing-limited tail against a real measured curve.
 
+## Diagnosing leak vs outgassing — and where curve shape runs out
+
+`vacsim.diagnostics.classify(t, P, V, S_eff, alpha, beta, P_ult)` reads the
+limiting mechanism off a pumpdown curve: **leak-limited / outgassing-limited /
+mixed**, with an estimated split and an explicit confidence/validity flag. It
+inverts the tail-slope identity, `f_out = −slope·(1+β)/α`. `classify_system(sys,
+t, P)` computes `β` and `S_eff` from the model instead of assuming them.
+
+**How far curve shape takes you** (all measured, not asserted — see `examples/step6_*`):
+
+- With `β` known (from your pump curve + tube geometry), f_out is accurate to
+  **±0.06** across the whole 0–1 range.
+- A leak is **noise-robust** — it stays correctly classified through 50%
+  log-normal gauge scatter; only a *log-normal* gauge error corrupts the slope,
+  a constant **calibration offset is invisible** to it.
+- The classifier **refuses to guess**: it bails to *insufficient data* when
+  sampled during the dive (`t` not ≫ `τ`), near `P_ult`, or when noise drops the
+  slope-fit `R² < 0.25`; and it never returns *high confidence before the
+  estimate is accurate*.
+- Minimum record length is ~**50 τ** for a reliable current-mechanism read
+  (`τ = V/S_eff`); fully resolving a *mixed* split needs the leak/outgassing
+  crossover time — potentially thousands of τ.
+
+**Where curve shape provably runs out — three degeneracies this project found.**
+A pumpdown curve is a single scalar vs time; some distinctions are simply not in
+it, at any precision:
+
+| degeneracy | why curve shape can't resolve it | breaks it | resolves or bounds |
+|---|---|---|---|
+| **α · f_out product** (C3.2) | `α` and `f_out` enter the slope *only* as their product; every `(α, f_out)` on `α·f_out = const` gives the identical slope | **RGA** — partial pressures give the composition (water vs N₂/Ar) = f_out directly, no slope inversion | **fully resolves** |
+| **mixed α** (C3.3–4) | metal + elastomer sum to a curved tail whose bend is degenerate with leak+outgassing; a leak-free mix reads f_out 0.54→1.0 depending on assumed α | **RGA** — separates the surface populations by species (H₂/H₂O vs hydrocarbons) | **resolves the attribution**; α per species still assumed |
+| **P_ult vs leak floor** (C5) | a pump at ultimate and a leak floor at the same pressure are *identical flat shapes* (both slope 0) | **rate-of-rise** — valve off: a leak rises linearly, the pump floor does not | **fully resolves** |
+| **small leak under outgassing** (C2) | a leak whose floor is below the current pressure is buried and invisible | **rate-of-rise** (valve off → the buried leak accumulates as a linear term), **He leak detection** (tracer, active) | **bounds** (RoR upper-bound tightens with duration); He **localizes** |
+
+**What each technique injects that a passive curve cannot contain:**
+
+- **Rate-of-rise** (`vacsim.diagnostics.rate_of_rise` / `analyze_rate_of_rise`)
+  changes the **boundary condition**: valve the pump off and the leak rises
+  *linearly forever* while outgassing rises and *saturates* (the surface
+  depletes and re-adsorption balances). Separation is by **time signature under
+  isolation**, not by a fitted slope — which is exactly why it breaks the
+  P_ult-vs-leak and buried-leak degeneracies the pumpdown curve can't. It
+  **bounds** the leak (residual outgassing inflates the apparent linear term;
+  the bound tightens the longer you hold).
+- **RGA** injects **composition** — orthogonal information the scalar `P(t)`
+  contains none of. An air leak shows N₂ and Ar in the atmospheric 84:1 ratio;
+  outgassing shows water and hydrogen. It measures f_out *directly* and fixes
+  the surface/species that the α·f_out and mixed-α degeneracies leave free.
+- **Helium leak detection** injects a **tracer**: an *active* probe rather than
+  a passive observation, and it **localizes** the leak (spray He, watch the
+  signal) rather than only quantifying it.
+
+*(A fourth entanglement, `β` vs `f_out`, is not in this table because it needs no
+new instrument: `β` is computed from the pump `S(P)` curve and tube geometry the
+builder already has — `classify_system` does it. When `β` is left unknown,
+`classify` reports the f_out **band** `[f0, min(1, 2·f0)]` for `β ∈ [0, 1]`, the
+viscous-flow ceiling.)*
+
+The honest boundary is the contribution: this is a diagnostic built from curve
+shape alone, it says exactly how far that goes, and it names the measurement you
+need past that point.
+
 ## Project layout
 
 ```

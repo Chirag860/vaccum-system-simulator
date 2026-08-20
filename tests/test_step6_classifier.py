@@ -102,6 +102,24 @@ def test_too_early_curve_is_insufficient_data():
     assert r.regime == "insufficient data"
 
 
+def test_fout_range_brackets_truth_and_collapses_with_beta():
+    """When beta is assumed, classify reports the f_out band [f0, min(1,2*f0)];
+    the true f_out must lie inside it, and supplying beta collapses it (None)."""
+    outg = Outgassing(units.outgas_rate_to_si(5e-5), units.cm2_to_m2(10000.0), 1.0)
+    f_true = 0.6
+    sys = SystemConfig(V=0.05, P0=1e5, P_ult=units.mbar_to_pa(1e-6),
+                       Q_leak=outg.throughput(T_REF) * (1 - f_true) / f_true,
+                       outgassing=outg, S=10 * units.M3_PER_L,
+                       tube=Tube(0.010, 1.000), gas=AIR_20C)
+    t, P = run_pumpdown(sys, 2 * T_REF, n_points=6000, rtol=1e-6)
+    r0 = dg.classify(t, P, V=sys.V, S_eff=10 * units.M3_PER_L)   # beta assumed
+    lo, hi = r0.f_out_range
+    assert lo <= f_true <= hi                     # band brackets the truth
+    assert np.isclose(hi, min(1.0, 2 * lo))       # beta_max = 1 (viscous ceiling)
+    rm = dg.classify_system(sys, t, P)            # beta supplied
+    assert rm.f_out_range is None                 # collapses to a point
+
+
 def test_confidence_never_high_before_estimate_is_good():
     """C2 safety property: across increasing record lengths, whenever the
     classifier returns HIGH confidence the estimate must already be accurate.
