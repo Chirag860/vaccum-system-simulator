@@ -4,13 +4,15 @@ Simulate **pressure vs time** for a user-defined vacuum system — chamber +
 connecting tube + pump — with pressure-dependent pump speed, ultimate pressure,
 leaks, surface outgassing, and flow-regime-dependent tube conductance. Produces
 pumpdown curves you can compare against published data, and diagnoses whether a
-system is **leak-limited** or **outgassing-limited** from the shape of its curve.
+system is **leak-limited** or **outgassing-limited** from the shape of its curve
+— and, just as importantly, says [exactly where curve shape runs out and which
+bench measurement you need past it](#diagnosing-leak-vs-outgassing--and-where-curve-shape-runs-out).
 
 Pure Python (`numpy` / `scipy` / `matplotlib`). SI units internally, with a
 conversion layer at the boundary so you think in **mbar** and **L/s**.
 Config-driven (dict or YAML). Every empirical constant is cited in-code with its
-validity range. 53 tests check limiting cases, conservation, and published
-benchmarks — not just that the code runs.
+validity range. 84 tests check limiting cases, conservation, published
+benchmarks, and the diagnostic's own failure modes — not just that the code runs.
 
 ## The physics
 
@@ -216,6 +218,13 @@ it, at any precision:
 | **mixed α** (C3.3–4) | metal + elastomer sum to a curved tail whose bend is degenerate with leak+outgassing; a leak-free mix reads f_out 0.54→1.0 depending on assumed α | **RGA** — separates the surface populations by species (H₂/H₂O vs hydrocarbons) | **resolves the attribution**; α per species still assumed |
 | **P_ult vs leak floor** (C5) | a pump at ultimate and a leak floor at the same pressure are *identical flat shapes* (both slope 0) | **rate-of-rise** — valve off: a leak rises linearly, the pump floor does not | **fully resolves** |
 | **small leak under outgassing** (C2) | a leak whose floor is below the current pressure is buried and invisible | **rate-of-rise** (valve off → the buried leak accumulates as a linear term), **He leak detection** (tracer, active) | **bounds** (RoR upper-bound tightens with duration); He **localizes** |
+
+The rate-of-rise row in one figure — the C5 pair (a pump at ultimate and a
+chamber with a leak) have *identical* flat pumpdown curves (left), yet valving
+the pump off separates them instantly: the leak rises linearly, the pump floor
+does not (right):
+
+![rate-of-rise breaks the degeneracy](examples/step6_partD_techniques.png)
 
 **What each technique injects that a passive curve cannot contain:**
 
